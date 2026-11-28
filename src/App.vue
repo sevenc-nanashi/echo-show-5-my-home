@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from "vue";
-import type { Today } from "./types";
+import type { Week } from "./types";
 const now = ref(new Date());
-const data = ref<Today>();
+const data = ref<Week>();
 const error = ref(false);
 const silk = ref(navigator.userAgent.toLowerCase().includes("silk"));
 const playing = ref(false);
@@ -17,17 +17,35 @@ const date = computed(() =>
   }),
 );
 const today = computed(() => now.value.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }));
-const events = computed(() =>
-  data.value?.date === today.value
-    ? data.value.events.filter((e) => Date.parse(e.end) > now.value.getTime())
-    : [],
-);
+const days = computed(() => {
+  const start = new Date(`${today.value}T00:00:00+09:00`).getTime();
+  const events = data.value?.date === today.value ? data.value.events : [];
+  return Array.from({ length: 7 }, (_, index) => {
+    const from = start + index * 86400000;
+    const to = from + 86400000;
+    const scheduled = events.filter((e) => Date.parse(e.start) < to && Date.parse(e.end) > from);
+    return {
+      date: from,
+      title:
+        index === 0
+          ? "今日の予定"
+          : new Date(from).toLocaleDateString("ja-JP", {
+              timeZone: "Asia/Tokyo",
+              month: "long",
+              day: "numeric",
+              weekday: "long",
+            }),
+      scheduled: scheduled.length,
+      events: scheduled.filter((e) => Date.parse(e.end) > now.value.getTime()),
+    };
+  }).filter((day, index) => index === 0 || day.events.length > 0);
+});
 let busy = false;
 async function refresh() {
   if (busy) return;
   busy = true;
   try {
-    const response = await fetch("/api/today", { signal: AbortSignal.timeout(60000) });
+    const response = await fetch("/api/week", { signal: AbortSignal.timeout(60000) });
     if (!response.ok) throw new Error();
     data.value = await response.json();
     error.value = false;
@@ -76,14 +94,15 @@ onUnmounted(() => {
         <p v-if="silk && !playing">画面をタップして常時表示</p>
       </footer>
     </aside>
-    <section aria-label="今日の予定">
-      <header>
-        <h1>今日の予定</h1>
-        <span>{{ events.length }}件</span>
-      </header>
-      <div class="agenda">
+    <div class="agenda" role="region" aria-label="1週間の予定">
+      <section v-for="day in days" :key="day.date" :aria-label="day.title">
+        <header>
+          <h1>{{ day.title }}</h1>
+          <span>{{ day.events.length }}件</span>
+        </header>
+
         <article
-          v-for="event in events"
+          v-for="event in day.events"
           :key="event.id"
           :class="{ active: !event.allDay && Date.parse(event.start) <= now.getTime() }"
         >
@@ -101,7 +120,7 @@ onUnmounted(() => {
             </p>
           </div>
         </article>
-        <p v-if="!events.length" class="empty">
+        <p v-if="!day.events.length" class="empty">
           {{
             !data
               ? error
@@ -109,13 +128,13 @@ onUnmounted(() => {
                 : "カレンダーを取得中"
               : data.date !== today
                 ? "今日の予定を取得中"
-                : data.events.length
+                : day.scheduled
                   ? "今日の予定は終了"
                   : "今日の予定はありません"
           }}
         </p>
-      </div>
-    </section>
+      </section>
+    </div>
   </main>
 </template>
 <style>
@@ -168,7 +187,6 @@ section {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding-left: 28px;
 }
 header {
   display: flex;
@@ -185,6 +203,7 @@ header span {
   color: #53636b;
 }
 .agenda {
+  padding-left: 28px;
   overflow: auto;
   scrollbar-color: #9cabad transparent;
   min-height: 0;
@@ -249,10 +268,8 @@ article p {
   footer {
     margin: 12px 0;
   }
-  section {
-    padding: 0;
-  }
   .agenda {
+    padding: 0;
     overflow: visible;
   }
 }

@@ -2,9 +2,9 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createDAVClient } from "tsdav";
-import { todayEvents } from "./calendar.ts";
+import { eventsInRange } from "./calendar.ts";
 import * as v from "valibot";
-import type { Today } from "../src/types.ts";
+import type { Week } from "../src/types.ts";
 process.env.TZ = "Asia/Tokyo";
 const config = v.parse(
   v.object({
@@ -18,14 +18,14 @@ const config = v.parse(
 );
 const excluded = config.EXCLUDE_CALENDARS.split(",").map((s) => s.trim());
 const app = new Hono();
-let cache: Today | undefined;
-let pending: Promise<Today> | undefined;
-async function refresh(): Promise<Today> {
+let cache: Week | undefined;
+let pending: Promise<Week> | undefined;
+async function refresh(): Promise<Week> {
   const now = new Date();
   const from = new Date(now);
   from.setHours(0, 0, 0, 0);
   const to = new Date(from);
-  to.setDate(to.getDate() + 1);
+  to.setDate(to.getDate() + 7);
   const client = await createDAVClient({
     serverUrl: config.CALDAV_URL,
     credentials: { username: config.CALDAV_USER, password: config.CALDAV_PASSWORD },
@@ -34,7 +34,7 @@ async function refresh(): Promise<Today> {
     fetchOptions: { signal: AbortSignal.timeout(20000) },
   });
   const calendars = await client.fetchCalendars();
-  const events: Today["events"] = [];
+  const events: Week["events"] = [];
   for (const calendar of calendars) {
     const name = v.parse(v.string(), calendar.displayName);
     if (excluded.includes(name)) continue;
@@ -44,7 +44,7 @@ async function refresh(): Promise<Today> {
       fetchOptions: { signal: AbortSignal.timeout(20000) },
     });
     for (const object of objects) {
-      events.push(...todayEvents(v.parse(v.string(), object.data), name, calendar.url, from, to));
+      events.push(...eventsInRange(v.parse(v.string(), object.data), name, calendar.url, from, to));
     }
   }
   return {
@@ -55,7 +55,7 @@ async function refresh(): Promise<Today> {
     ),
   };
 }
-app.get("/api/today", async (c) => {
+app.get("/api/week", async (c) => {
   c.header("Cache-Control", "no-store");
   try {
     if (!cache || Date.now() - Date.parse(cache.fetchedAt) >= 30000) {

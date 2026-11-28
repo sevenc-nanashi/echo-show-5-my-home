@@ -6,7 +6,7 @@ export interface Event {
   allDay: boolean;
   calendar: string;
 }
-export interface Today {
+export interface Week {
   date: string;
   fetchedAt: string;
   events: Event[];

@@ -1,6 +1,6 @@
 import ICAL from "ical.js";
 import type { Event } from "../src/types.ts";
-export function todayEvents(
+export function eventsInRange(
   text: string,
   calendar: string,
   url: string,
@@ -56,7 +56,7 @@ export function todayEvents(
       const details = event.getOccurrenceDetails(occurrence);
       add(details.item, details.startDate, details.endDate);
     }
-    // Overrides can move an occurrence into today from outside the expansion window.
+    // Overrides can move an occurrence into the range from outside the expansion window.
     for (const exception of components) {
       if (
         exception.hasProperty("recurrence-id") &&
